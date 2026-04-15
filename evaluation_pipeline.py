@@ -31,7 +31,17 @@ def load_and_prepare(filepath="data/telecom_churn.csv"):
         and y is a Series of the target (churned).
     """
     # TODO: Load CSV, drop customer_id, separate features and target
-    pass
+    df = pd.read_csv(filepath)
+    
+    # Drop customer_id if it exists
+    if 'customer_id' in df.columns:
+        df = df.drop(columns=['customer_id'])
+    
+    # Separate features (X) and target (y)
+    X = df.drop(columns=['churned'])
+    y = df['churned']
+    
+    return X, y
 
 
 def build_preprocessor():
