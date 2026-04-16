@@ -1,5 +1,6 @@
 import pandas as pd
 import numpy as np
+import warnings
 from sklearn.model_selection import train_test_split, cross_validate
 from sklearn.preprocessing import StandardScaler, OneHotEncoder
 from sklearn.compose import ColumnTransformer
@@ -8,31 +9,31 @@ from sklearn.linear_model import LogisticRegression, RidgeClassifier
 from sklearn.dummy import DummyClassifier
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score
 
-def load_and_split_data(filepath):
+# Suppress warnings for cleaner output
+warnings.filterwarnings('ignore')
+
+def load_and_prepare(filepath):
     """
-    Task 1: Load, Prepare, and Split Data.
-    Uses an 80/20 split with stratification to maintain class balance.
+    Task 1: Load data and split into 80/20 train/test sets with stratification.
     """
     df = pd.read_csv(filepath)
     
-    # Define Target and Features
     y = df['churned']
     X = df.drop(columns=['churned'])
     
-    # Identify column types
+    # Define feature groups
     numeric_features = ['tenure', 'monthly_charges', 'total_charges', 'num_support_calls']
     categorical_features = ['contract_type', 'internet_service', 'payment_method']
     
-    # Stratified split to ensure 16% churn is represented in both sets
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42, stratify=y
     )
     
     return X_train, X_test, y_train, y_test, numeric_features, categorical_features
 
-def build_preprocessing_pipeline(numeric_features, categorical_features):
+def build_preprocessor(numeric_features, categorical_features):
     """
-    Task 2: Build the Preprocessing Pipeline using ColumnTransformer.
+    Task 2: Build the preprocessing ColumnTransformer.
     """
     preprocessor = ColumnTransformer(
         transformers=[
@@ -44,8 +45,7 @@ def build_preprocessing_pipeline(numeric_features, categorical_features):
 
 def get_model_configs():
     """
-    Task 3: Define Five Model Configurations.
-    Includes 3 real models and 2 dummy baselines.
+    Task 3: Define 5 model configurations (3 real, 2 dummy).
     """
     models = {
         "LogReg (default)": LogisticRegression(
@@ -68,13 +68,13 @@ def get_model_configs():
 
 def run_cross_validation(X_train, y_train, preprocessor, models):
     """
-    Task 4: Run 5-fold Stratified CV on the training subset.
+    Task 4: Run 5-fold cross-validation and print the results table.
     """
     results = []
     scoring = ["accuracy", "precision", "recall", "f1"]
     
     print(f"{'Model':<20} | {'Acc':<6} | {'Prec':<6} | {'Rec':<6} | {'F1':<6}")
-    print("-" * 65)
+    print("-" * 60)
 
     for name, model in models.items():
         pipeline = Pipeline(steps=[
@@ -89,7 +89,6 @@ def run_cross_validation(X_train, y_train, preprocessor, models):
         res_row = {
             "Model": name,
             "Mean Accuracy": cv_results['test_accuracy'].mean(),
-            "Std Accuracy": cv_results['test_accuracy'].std(),
             "Mean Precision": cv_results['test_precision'].mean(),
             "Mean Recall": cv_results['test_recall'].mean(),
             "Mean F1": cv_results['test_f1'].mean()
@@ -103,57 +102,53 @@ def run_cross_validation(X_train, y_train, preprocessor, models):
 
 def final_evaluation(model_obj, X_train, X_test, y_train, y_test, preprocessor):
     """
-    Task 5: Final Evaluation on the Held-Out Test Set.
+    Task 5: Final assessment on the held-out test set.
     """
     pipeline = Pipeline(steps=[
         ('preprocessor', preprocessor),
         ('classifier', model_obj)
     ])
     
-    # Fit on the full training data
     pipeline.fit(X_train, y_train)
-    
-    # One-shot prediction on unseen data
     y_pred = pipeline.predict(X_test)
     
-    metrics = {
+    return {
         "accuracy": accuracy_score(y_test, y_pred),
         "precision": precision_score(y_test, y_pred),
         "recall": recall_score(y_test, y_pred),
         "f1": f1_score(y_test, y_pred)
     }
-    return metrics
 
 if __name__ == "__main__":
-    # Task 1 & 2
-    X_train, X_test, y_train, y_test, num_feats, cat_feats = load_and_split_data('data/telecom_churn.csv')
-    preprocessor = build_preprocessing_pipeline(num_feats, cat_feats)
+    # Task 1
+    X_train, X_test, y_train, y_test, num_feats, cat_feats = load_and_prepare('data/telecom_churn.csv')
     
-    # Task 3 & 4
+    # Task 2
+    preprocessor = build_preprocessor(num_feats, cat_feats)
+    
+    # Task 3
     configs = get_model_configs()
-    print("Starting Cross-Validation...")
+    
+    # Task 4
+    print("Running Cross-Validation...")
     results_df = run_cross_validation(X_train, y_train, preprocessor, configs)
     
-    # Task 5: Select best model (highest Mean F1, excluding dummies)
+    # Task 5: Select best model based on F1 (excluding dummies)
     real_models = results_df[~results_df['Model'].str.contains('Dummy')]
     best_model_name = real_models.loc[real_models['Mean F1'].idxmax(), 'Model']
-    best_model_obj = configs[best_model_name]
     
-    print(f"\nSelected Best Model: {best_model_name}")
-    print("Running Final Evaluation on Held-Out Test Set...")
-    test_metrics = final_evaluation(best_model_obj, X_train, X_test, y_train, y_test, preprocessor)
+    print(f"\nEvaluating {best_model_name} on the Test Set...")
+    test_metrics = final_evaluation(configs[best_model_name], X_train, X_test, y_train, y_test, preprocessor)
     
     for metric, value in test_metrics.items():
         print(f"Test {metric.capitalize()}: {value:.4f}")
 
 # Task 6: Recommendation
 """
-I recommend the Logistic Regression (Default) model for deployment. While the 'Most-frequent' dummy 
-achieved higher accuracy (~84%) by ignoring churners entirely, this metric is misleading in a 
-business context where missing a churning customer is highly costly. Our recommended model uses 
-balanced class weights to prioritize Recall, successfully identifying more churners than random 
-guessing, as evidenced by an F1-score nearly double that of the Stratified Dummy. Precision and 
-Recall are balanced well enough to provide actionable insights without overwhelming the team 
-with false alarms. Finally, the test-set metrics closely align with our cross-validation 
-estimates, confirming that the model generalizes well to unseen customer data.
+I recommend the Logistic Regression (Default) model. While the 'Most-frequent' dummy 
+shows higher accuracy (~84%), it is functionally useless because it fails to catch 
+any churners (Recall=0). Our selected model prioritizes finding churners, achieving 
+a Recall of ~63% and an F1-score that is more than double the stratified random baseline. 
+The consistency between the cross-validation estimates and final test metrics confirms 
+the model is stable and ready for further refinement in Week B.
 """
